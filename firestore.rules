@@ -1,0 +1,145 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 80));
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'autoConnect',
+          'autoConnectMode',
+          'killSwitch',
+          'dnsLeakProtection',
+          'protocol',
+          'latencyAutoSelect',
+          'reducedMotion'
+        ])
+        && s.keys().hasOnly([
+          'autoConnect',
+          'autoConnectMode',
+          'killSwitch',
+          'dnsLeakProtection',
+          'protocol',
+          'latencyAutoSelect',
+          'reducedMotion'
+        ])
+        && s.autoConnect is bool
+        && s.autoConnectMode is string
+        && s.autoConnectMode.size() <= 32
+        && s.autoConnectMode in ['launch', 'untrusted-wifi', 'always']
+        && s.killSwitch is bool
+        && s.dnsLeakProtection is bool
+        && s.protocol is string
+        && s.protocol.size() <= 32
+        && s.protocol in ['wireguard', 'ikev2']
+        && s.latencyAutoSelect is bool
+        && s.reducedMotion is bool;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'selectedLocationId',
+          'favouriteLocationIds',
+          'recentLocationIds',
+          'settings',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'selectedLocationId',
+          'favouriteLocationIds',
+          'recentLocationIds',
+          'settings',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() <= 100
+        && data.email is string
+        && data.email.size() <= 254
+        && data.selectedLocationId is string
+        && data.selectedLocationId.size() >= 1
+        && data.selectedLocationId.size() <= 80
+        && isValidStringArray(data.favouriteLocationIds, 50)
+        && isValidStringArray(data.recentLocationIds, 20)
+        && isValidSettings(data.settings)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['selectedLocationId', 'recentLocationIds', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['favouriteLocationIds', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'selectedLocationId',
+            'favouriteLocationIds',
+            'recentLocationIds',
+            'settings',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

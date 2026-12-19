@@ -1,0 +1,6 @@
+{
+  "name": "Atlas VPN",
+  "description": "Premium VPN web prototype featuring a 195-country location catalog, simulated WireGuard connection states, and Firebase-synced preferences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
